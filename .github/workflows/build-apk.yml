@@ -20,34 +20,14 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Find and extract project ZIP
+      - name: Install Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+
+      - name: Extract project ZIP
         run: |
           ZIP=$(find . -maxdepth 1 -name "*.zip" | head -n 1)
-          if [ -z "$ZIP" ]; then
-            echo "No project ZIP found"
-            exit 1
-          fi
-          mkdir -p source
-          unzip -q "$ZIP" -d source
-
-      - name: Find Android project
-        run: |
-          GRADLE=$(find source -name gradlew -type f | head -n 1)
-          if [ -z "$GRADLE" ]; then
-            echo "Gradle wrapper not found"
-            find source -maxdepth 4 -type f
-            exit 1
-          fi
-          echo "PROJECT_DIR=$(dirname "$GRADLE")" >> $GITHUB_ENV
-
-      - name: Build APK
-        run: |
-          cd "$PROJECT_DIR"
-          chmod +x gradlew
-          ./gradlew assembleDebug
-
-      - name: Upload APK
-        uses: actions/upload-artifact@v4
-        with:
-          name: Qfl-APK
-          path: '**/build/outputs/apk/debug/*.apk'
+          test -n "$ZIP" || { echo "ZIP not found"; exit 1; }
+          mkdir source
+          unzip -q
