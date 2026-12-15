@@ -1,10 +1,11 @@
-name: QFL Android APK Build
+name: Build Qfl APK
 
 on:
   workflow_dispatch:
   push:
-    branches:
-      - main
+    paths:
+      - "**.zip"
+      - ".github/workflows/build-apk.yml"
 
 permissions:
   contents: read
@@ -21,32 +22,69 @@ jobs:
         uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: '17'
+          java-version: "17"
 
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
-          gradle-version: '8.9'
+          gradle-version: "8.9"
 
-      - name: Find Android Project
-        id: project
+      - name: Extract and Detect Project
         shell: bash
         run: |
-          PROJECT_DIR="source/Qفل-Android"
+          set -euo pipefail
 
-          if [ ! -f "$PROJECT_DIR/settings.gradle.kts" ] && [ ! -f "$PROJECT_DIR/settings.gradle" ]; then
-            echo "Android project not found!"
+          mkdir -p source
+          FOUND=""
+
+          while IFS= read -r -d '' z; do
+            if unzip -Z1 "$z" | grep -Eq '(^|/)settings\.gradle(\.kts)?$'; then
+              FOUND="$z"
+              break
+            fi
+          done < <(find . -type f -iname '*.zip' -not -path './.git/*' -print0)
+
+          if [ -z "$FOUND" ]; then
+            echo "ERROR: Android project ZIP not found"
             exit 1
           fi
 
-          echo "dir=$PROJECT_DIR" >> "$GITHUB_OUTPUT"
+          echo "Selected ZIP: $FOUND"
+          unzip -q "$FOUND" -d source
 
-      - name: Build APK
-        run: gradle -p "${{ steps.project.outputs.dir }}" assembleDebug
+          SETTINGS=$(find source -type f \( -name settings.gradle -o -name settings.gradle.kts \) -print -quit)
+
+          if [ -z "$SETTINGS" ]; then
+            echo "ERROR: Gradle settings not found"
+            exit 1
+          fi
+
+          PROJECT_DIR=$(dirname "$SETTINGS")
+
+          if [ ! -f "$PROJECT_DIR/app/build.gradle.kts" ] && [ ! -f "$PROJECT_DIR/app/build.gradle" ]; then
+            echo "ERROR: App module not found"
+            exit 1
+          fi
+
+          echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
+          echo "Detected project: $PROJECT_DIR"
+
+      - name: Build Debug APK
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$PROJECT_DIR"
+
+          if [ -f gradlew ]; then
+            chmod +x gradlew
+            ./gradlew --no-daemon assembleDebug
+          else
+            gradle --no-daemon assembleDebug
+          fi
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: QFL-APK
-          path: source/Qفل-Android/app/build/outputs/apk/debug/*.apk
+          name: Qfl-APK
+          path: "source/**/build/outputs/apk/debug/*.apk"
           if-no-files-found: error
