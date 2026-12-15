@@ -1,132 +1,78 @@
 name: Build Qfl APK
 
 on:
-workflow_dispatch:
-push:
-paths:
-- '**.zip'
-- '.github/workflows/build-apk.yml'
+  workflow_dispatch:
+  push:
+    paths:
+      - "**.zip"
+      - ".github/workflows/build-apk.yml"
+
+permissions:
+  contents: read
 
 jobs:
-build:
-runs-on: ubuntu-latest
+  build:
+    runs-on: ubuntu-latest
 
-steps:
-  - name: Checkout
-    uses: actions/checkout@v4
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
 
-  - name: Install Java
-    uses: actions/setup-java@v4
-    with:
-      distribution: temurin
-      java-version: '17'
+      - name: Install Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
 
-  - name: Install Gradle
-    uses: gradle/actions/setup-gradle@v4
-    with:
-      gradle-version: '8.9'
+      - name: Install Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.9"
 
-  - name: Extract ZIP
-    run: |
-      ZIP=$(find . -type f -iname '*.zip' -not -path './.git/*' | head -n 1)
-      if [ -z "$ZIP" ]; then
-        echo "ZIP NOT FOUND"
-        exit 1
-      fi
-      mkdir -p source
-      unzip -q "$ZIP" -d source
+      - name: Extract ZIP
+        shell: bash
+        run: |
+          ZIP=$(find . -type f -iname "*.zip" -not -path "./.git/*" | head -n 1)
+          if [ -z "$ZIP" ]; then
+            echo "ERROR: ZIP NOT FOUND"
+            exit 1
+          fi
+          mkdir -p source
+          unzip -q "$ZIP" -d source
 
-  - name: Find Android project
-    run: |
-      PROJECT=$(find source -name settings.gradle.kts -type f | head -n 1)
-      if [ -z "$PROJECT" ]; then
-        echo "PROJECT NOT FOUND"
-        exit 1
-      fi
-      echo "PROJECT_DIR=$(dirname "$PROJECT")" >> "$GITHUB_ENV"
+      - name: Find Android Project
+        shell: bash
+        run: |
+          PROJECT_FILE=$(find source -type f -name "settings.gradle.kts" -print -quit)
 
-  - name: Fix Manifest
-    run: |
-      python3 - <<'PY'
-      from pathlib import Path
-      import re
+          if [ -z "$PROJECT_FILE" ]; then
+            PROJECT_FILE=$(find source -type f -name "settings.gradle" -print -quit)
+          fi
 
-      for p in Path("source").rglob("AndroidManifest.xml"):
-          s = p.read_text(encoding="utf-8")
-          if "android:description" in s:
-              s = re.sub(
-                  r'android:description\s*=\s*["\'][^"\']*["\']',
-                  'android:description="@string/qfl_admin_description"',
-                  s
-              )
-              p.write_text(s, encoding="utf-8")
+          if [ -z "$PROJECT_FILE" ]; then
+            echo "ERROR: Android project not found"
+            exit 1
+          fi
 
-              d = p.parent / "res" / "values"
-              d.mkdir(parents=True, exist_ok=True)
-              f = d / "strings.xml"
+          PROJECT_DIR=$(dirname "$PROJECT_FILE")
+          echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
 
-              if f.exists():
-                  t = f.read_text(encoding="utf-8")
-                  if "qfl_admin_description" not in t:
-                      t = t.replace(
-                          "</resources>",
-                          '<string name="qfl_admin_description">يسمح لقفل بإطفاء الشاشة عند محاولة فتح عنصر محظور</string>\n</resources>'
-                      )
-                      f.write_text(t, encoding="utf-8")
-              else:
-                  f.write_text(
-                      '<?xml version="1.0" encoding="utf-8"?>\n'
-                      '<resources>\n'
-                      '<string name="qfl_admin_description">يسمح لقفل بإطفاء الشاشة عند محاولة فتح عنصر محظور</string>\n'
-                      '</resources>',
-                      encoding="utf-8"
-                  )
-      PY
+      - name: Build Debug APK
+        shell: bash
+        run: |
+          cd "$PROJECT_DIR"
 
-  - name: Fix Kotlin errors
-    run: |
-      python3 - <<'PY'
-      from pathlib import Path
+          if [ -f gradlew ]; then
+            chmod +x gradlew
+            ./gradlew assembleDebug
+          else
+            gradle assembleDebug
+          fi
 
-      files = list(Path("source").rglob("MainActivity.kt"))
-
-      if not files:
-          print("MainActivity.kt NOT FOUND")
-          raise SystemExit(1)
-
-      p = files[0]
-      s = p.read_text(encoding="utf-8")
-
-      s = s.replace(
-          "layoutDirection = LinearLayout.RTL",
-          "layoutDirection = View.LAYOUT_DIRECTION_RTL"
-      )
-
-      s = s.replace(
-          "singleLine = true",
-          "maxLines = 1"
-      )
-
-      if "import android.view.View" not in s:
-          s = s.replace(
-              "import android.view.",
-              "import android.view.View\nimport android.view.",
-              1
-          )
-
-      p.write_text(s, encoding="utf-8")
-      print("Kotlin fixes applied.")
-      PY
-
-  - name: Build APK
-    run: |
-      cd "$PROJECT_DIR"
-      gradle assembleDebug
-
-  - name: Upload APK
-    if: success()
-    uses: actions/upload-artifact@v4
-    with:
-      name: Qfl-APK
-      path: source/**/build/outputs/apk/debug/*.apk
-      if-no-files-found: error
+      - name: Upload APK
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Qfl-APK
+          path: "source/**/build/outputs/apk/debug/*.apk"
+          if-no-files-found: error
