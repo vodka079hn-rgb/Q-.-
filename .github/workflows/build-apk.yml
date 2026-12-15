@@ -1,11 +1,10 @@
-name: Build Qfl APK
+name: QFL Android APK Build
 
 on:
   workflow_dispatch:
   push:
-    paths:
-      - "**.zip"
-      - ".github/workflows/build-apk.yml"
+    branches:
+      - main
 
 permissions:
   contents: read
@@ -18,61 +17,36 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Install Java
+      - name: Setup Java
         uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: "17"
+          java-version: '17'
 
-      - name: Install Gradle
+      - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
-          gradle-version: "8.9"
-
-      - name: Extract ZIP
-        shell: bash
-        run: |
-          ZIP=$(find . -type f -iname "*.zip" -not -path "./.git/*" | head -n 1)
-          if [ -z "$ZIP" ]; then
-            echo "ERROR: ZIP NOT FOUND"
-            exit 1
-          fi
-          mkdir -p source
-          unzip -q "$ZIP" -d source
+          gradle-version: '8.9'
 
       - name: Find Android Project
+        id: project
         shell: bash
         run: |
-          PROJECT_FILE=$(find source -type f -name "settings.gradle.kts" -print -quit)
+          PROJECT_DIR="source/Qفل-Android"
 
-          if [ -z "$PROJECT_FILE" ]; then
-            PROJECT_FILE=$(find source -type f -name "settings.gradle" -print -quit)
-          fi
-
-          if [ -z "$PROJECT_FILE" ]; then
-            echo "ERROR: Android project not found"
+          if [ ! -f "$PROJECT_DIR/settings.gradle.kts" ] && [ ! -f "$PROJECT_DIR/settings.gradle" ]; then
+            echo "Android project not found!"
             exit 1
           fi
 
-          PROJECT_DIR=$(dirname "$PROJECT_FILE")
-          echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
+          echo "dir=$PROJECT_DIR" >> "$GITHUB_OUTPUT"
 
-      - name: Build Debug APK
-        shell: bash
-        run: |
-          cd "$PROJECT_DIR"
-
-          if [ -f gradlew ]; then
-            chmod +x gradlew
-            ./gradlew assembleDebug
-          else
-            gradle assembleDebug
-          fi
+      - name: Build APK
+        run: gradle -p "${{ steps.project.outputs.dir }}" assembleDebug
 
       - name: Upload APK
-        if: success()
         uses: actions/upload-artifact@v4
         with:
-          name: Qfl-APK
-          path: "source/**/build/outputs/apk/debug/*.apk"
+          name: QFL-APK
+          path: source/Qفل-Android/app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
