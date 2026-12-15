@@ -29,34 +29,71 @@ jobs:
       - name: Extract ZIP
         run: |
           ZIP=$(find . -type f -iname '*.zip' -not -path './.git/*' | head -n 1)
+
           if [ -z "$ZIP" ]; then
-            echo ZIP_NOT_FOUND
+            echo "ZIP NOT FOUND"
             exit 1
           fi
+
           mkdir -p source
           unzip -q "$ZIP" -d source
 
-      - name: Find project
+      - name: Find Android project
         run: |
           PROJECT=$(find source -name settings.gradle.kts -type f | head -n 1)
+
           if [ -z "$PROJECT" ]; then
-            echo PROJECT_NOT_FOUND
+            echo "PROJECT NOT FOUND"
             exit 1
           fi
+
           echo "PROJECT_DIR=$(dirname "$PROJECT")" >> "$GITHUB_ENV"
 
-      - name: Fix manifest
+      - name: Fix Android Manifest
         run: |
-          python3 -c 'from pathlib import Path; import re; 
-          files=Path("source").rglob("AndroidManifest.xml");
-          [(p.write_text(re.sub(r"android:description\s*=\s*\"[^\"]*\"", "android:description=\"@string/qfl_admin_description\"", p.read_text())) if "يسمح لقفل بإطفاء الشاشة" in p.read_text() else None) for p in files]'
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
 
-      - name: Show Kotlin code
-        run: |
-          FILE=$(find source -name MainActivity.kt -type f | head -n 1)
-          echo "FOUND FILE: $FILE"
-          sed -n '25,45p' "$FILE"
-          sed -n '115,135p' "$FILE"
+          manifests = list(Path("source").rglob("AndroidManifest.xml"))
+
+          for manifest in manifests:
+              content = manifest.read_text(encoding="utf-8")
+
+              if "android:description" in content:
+                  content = re.sub(
+                      r'android:description\s*=\s*["\'][^"\']*["\']',
+                      'android:description="@string/qfl_admin_description"',
+                      content
+                  )
+                  manifest.write_text(content, encoding="utf-8")
+
+                  values = manifest.parent / "res" / "values"
+                  values.mkdir(parents=True, exist_ok=True)
+
+                  strings = values / "strings.xml"
+
+                  if strings.exists():
+                      data = strings.read_text(encoding="utf-8")
+
+                      if "qfl_admin_description" not in data:
+                          data = data.replace(
+                              "</resources>",
+                              '<string name="qfl_admin_description">يسمح لقفل بإطفاء الشاشة عند محاولة فتح عنصر محظور</string>\n</resources>'
+                          )
+                          strings.write_text(data, encoding="utf-8")
+                  else:
+                      strings.write_text(
+                          '<?xml version="1.0" encoding="utf-8"?>\n'
+                          '<resources>\n'
+                          '<string name="qfl_admin_description">يسمح لقفل بإطفاء الشاشة عند محاولة فتح عنصر محظور</string>\n'
+                          '</resources>',
+                          encoding="utf-8"
+                      )
+
+                  print("Manifest description fixed")
+
+          PY
 
       - name: Build APK
         run: |
