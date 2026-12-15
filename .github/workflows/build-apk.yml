@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
   push:
     paths:
-      - '*.zip'
+      - '**.zip'
 
 jobs:
   build:
@@ -25,9 +25,40 @@ jobs:
         with:
           gradle-version: '8.9'
 
-      - name: Extract project ZIP
+      - name: Find and extract ZIP
         run: |
-          ZIP=$(find . -maxdepth 1 -name "*.zip" | head -n 1)
-          test -n "$ZIP" || { echo "ZIP not found"; exit 1; }
-          mkdir source
-          unzip -q
+          ZIP=$(find . -type f -iname "*.zip" -not -path "./.git/*" | head -n 1)
+
+          if [ -z "$ZIP" ]; then
+            echo "ERROR: No ZIP file found"
+            find . -maxdepth 5 -type f
+            exit 1
+          fi
+
+          echo "Found ZIP: $ZIP"
+          mkdir -p source
+          unzip -q "$ZIP" -d source
+
+      - name: Find Android project
+        run: |
+          PROJECT=$(find source -name settings.gradle.kts -type f | head -n 1)
+
+          if [ -z "$PROJECT" ]; then
+            echo "Android project not found"
+            find source -maxdepth 5 -type f
+            exit 1
+          fi
+
+          echo "PROJECT_DIR=$(dirname "$PROJECT")" >> $GITHUB_ENV
+
+      - name: Build APK
+        run: |
+          cd "$PROJECT_DIR"
+          gradle assembleDebug
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: Qfl-APK
+          path: source/**/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
