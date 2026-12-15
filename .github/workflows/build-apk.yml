@@ -5,6 +5,7 @@ on:
   push:
     paths:
       - '**.zip'
+      - '.github/workflows/build-apk.yml'
 
 jobs:
   build:
@@ -28,28 +29,64 @@ jobs:
       - name: Find and extract ZIP
         run: |
           ZIP=$(find . -type f -iname "*.zip" -not -path "./.git/*" | head -n 1)
-
           if [ -z "$ZIP" ]; then
-            echo "ERROR: No ZIP file found"
-            find . -maxdepth 5 -type f
+            echo "ZIP not found"
             exit 1
           fi
-
-          echo "Found ZIP: $ZIP"
           mkdir -p source
           unzip -q "$ZIP" -d source
+          echo "Found: $ZIP"
 
       - name: Find Android project
         run: |
           PROJECT=$(find source -name settings.gradle.kts -type f | head -n 1)
-
           if [ -z "$PROJECT" ]; then
             echo "Android project not found"
-            find source -maxdepth 5 -type f
             exit 1
           fi
-
           echo "PROJECT_DIR=$(dirname "$PROJECT")" >> $GITHUB_ENV
+
+      - name: Fix Android description
+        run: |
+          python3 <<'PY'
+          import re
+          from pathlib import Path
+          from xml.sax.saxutils import escape
+
+          manifests = list(Path("source").rglob("AndroidManifest.xml"))
+
+          for manifest in manifests:
+              content = manifest.read_text(encoding="utf-8")
+              content, count = re.subn(
+                  r'android:description\s*=\s*["\'](?!@)(.*?)["\']',
+                  'android:description="@string/qfl_admin_description"',
+                  content
+              )
+
+              if count:
+                  manifest.write_text(content, encoding="utf-8")
+
+                  values = manifest.parent / "res" / "values"
+                  values.mkdir(parents=True, exist_ok=True)
+                  strings = values / "strings.xml"
+
+                  if strings.exists():
+                      data = strings.read_text(encoding="utf-8")
+                      if "qfl_admin_description" not in data:
+                          data = data.replace(
+                              "</resources>",
+                              '<string name="qfl_admin_description">يسمح لقفل بإطفاء الشاشة عند محاولة فتح عنصر محظور</string>\n</resources>'
+                          )
+                          strings.write_text(data, encoding="utf-8")
+                  else:
+                      strings.write_text(
+                          '<?xml version="1.0" encoding="utf-8"?>\n<resources>\n'
+                          '<string name="qfl_admin_description">يسمح لقفل بإطفاء الشاشة عند محاولة فتح عنصر محظور</string>\n'
+                          '</resources>',
+                          encoding="utf-8"
+                      )
+                  print(f"Fixed: {manifest}")
+          PY
 
       - name: Build APK
         run: |
