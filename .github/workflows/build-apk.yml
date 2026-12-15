@@ -29,61 +29,52 @@ jobs:
       - name: Extract ZIP
         run: |
           ZIP=$(find . -type f -iname '*.zip' -not -path './.git/*' | head -n 1)
-
           if [ -z "$ZIP" ]; then
             echo "ZIP NOT FOUND"
             exit 1
           fi
-
           mkdir -p source
           unzip -q "$ZIP" -d source
 
       - name: Find Android project
         run: |
           PROJECT=$(find source -name settings.gradle.kts -type f | head -n 1)
-
           if [ -z "$PROJECT" ]; then
             echo "PROJECT NOT FOUND"
             exit 1
           fi
-
           echo "PROJECT_DIR=$(dirname "$PROJECT")" >> "$GITHUB_ENV"
 
-      - name: Fix Android Manifest
+      - name: Fix Manifest
         run: |
           python3 - <<'PY'
           from pathlib import Path
           import re
 
-          manifests = list(Path("source").rglob("AndroidManifest.xml"))
-
-          for manifest in manifests:
-              content = manifest.read_text(encoding="utf-8")
-
-              if "android:description" in content:
-                  content = re.sub(
+          for p in Path("source").rglob("AndroidManifest.xml"):
+              s = p.read_text(encoding="utf-8")
+              if "android:description" in s:
+                  s = re.sub(
                       r'android:description\s*=\s*["\'][^"\']*["\']',
                       'android:description="@string/qfl_admin_description"',
-                      content
+                      s
                   )
-                  manifest.write_text(content, encoding="utf-8")
+                  p.write_text(s, encoding="utf-8")
 
-                  values = manifest.parent / "res" / "values"
-                  values.mkdir(parents=True, exist_ok=True)
+                  d = p.parent / "res" / "values"
+                  d.mkdir(parents=True, exist_ok=True)
+                  f = d / "strings.xml"
 
-                  strings = values / "strings.xml"
-
-                  if strings.exists():
-                      data = strings.read_text(encoding="utf-8")
-
-                      if "qfl_admin_description" not in data:
-                          data = data.replace(
+                  if f.exists():
+                      t = f.read_text(encoding="utf-8")
+                      if "qfl_admin_description" not in t:
+                          t = t.replace(
                               "</resources>",
                               '<string name="qfl_admin_description">يسمح لقفل بإطفاء الشاشة عند محاولة فتح عنصر محظور</string>\n</resources>'
                           )
-                          strings.write_text(data, encoding="utf-8")
+                          f.write_text(t, encoding="utf-8")
                   else:
-                      strings.write_text(
+                      f.write_text(
                           '<?xml version="1.0" encoding="utf-8"?>\n'
                           '<resources>\n'
                           '<string name="qfl_admin_description">يسمح لقفل بإطفاء الشاشة عند محاولة فتح عنصر محظور</string>\n'
@@ -91,8 +82,27 @@ jobs:
                           encoding="utf-8"
                       )
 
-                  print("Manifest description fixed")
+      - name: Show Kotlin code
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
 
+          files = list(Path("source").rglob("MainActivity.kt"))
+
+          if not files:
+              print("MainActivity.kt NOT FOUND")
+              raise SystemExit(1)
+
+          p = files[0]
+          lines = p.read_text(encoding="utf-8").splitlines()
+
+          print("===== MAIN ACTIVITY: LINES 25-45 =====")
+          for n in range(24, min(45, len(lines))):
+              print(f"{n+1}: {lines[n]}")
+
+          print("===== MAIN ACTIVITY: LINES 115-135 =====")
+          for n in range(114, min(135, len(lines))):
+              print(f"{n+1}: {lines[n]}")
           PY
 
       - name: Build APK
